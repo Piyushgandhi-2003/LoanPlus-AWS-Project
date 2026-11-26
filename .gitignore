@@ -1,0 +1,32 @@
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.aws/
+credentials
+secrets/
+*.secret
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Logs and runtime files
+*.log
+*.pid
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+Thumbs.db
+
+# Generated infrastructure output
+.packages/
+.aws-sam/

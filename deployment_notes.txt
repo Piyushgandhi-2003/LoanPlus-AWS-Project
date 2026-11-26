@@ -1,0 +1,95 @@
+LOANPLUS DEPLOYMENT GUIDE
+========================
+
+SCOPE
+-----
+This guide describes the application deployment pattern represented by this
+source package: Nginx frontend -> private Flask/Gunicorn backend -> private
+Amazon RDS MySQL. The supplied CloudFormation baseline creates single EC2
+instances and does NOT create an ALB, target group, listener, launch template,
+or Auto Scaling Group. Document those separately using the actual deployed
+configuration; do not assume this baseline represents them.
+
+1. SECURITY GROUPS
+------------------
+Frontend/proxy security group:
+  - TCP 80 from the intended public entry point. If an ALB is used, prefer
+    allowing traffic from the ALB security group rather than directly from
+    the internet to the instances.
+  - SSH 22 only from a trusted administrator CIDR, or use Systems Manager.
+
+Backend security group:
+  - TCP 5000 only from the frontend/proxy security group.
+  - No public SSH rule. Prefer Systems Manager or a controlled bastion path.
+
+RDS security group:
+  - TCP 3306 only from the backend security group.
+  - RDS should remain not publicly accessible.
+
+2. DATABASE
+-----------
+Create a MySQL database and apply backend/schema.sql. Keep the RDS endpoint,
+username, and password out of source control. Use a dedicated application
+database user with only the permissions the application needs rather than
+using the RDS master account for normal application traffic.
+
+3. BACKEND (FLASK + GUNICORN)
+-----------------------------
+Install Python, pip, venv, and required system packages on the backend host.
+Copy backend/app.py and backend/requirements.txt to the application directory.
+Create a virtual environment and install requirements:
+
+  python3 -m venv .venv
+  . .venv/bin/activate
+  pip install -r requirements.txt
+
+Configure these variables in a protected server-side environment file:
+  DB_HOST=<private RDS endpoint>
+  DB_USER=<application database username>
+  DB_PASSWORD=<database password>
+  DB_NAME=loanplus_db
+
+Do not paste real values into this guide or commit them. Restrict the
+environment file permissions (for example, owner-readable only).
+
+Run with Gunicorn, not Flask's development server. Example command:
+
+  .venv/bin/gunicorn --workers 3 --bind 0.0.0.0:5000 app:app
+
+Create a systemd service using the correct application path and a protected
+EnvironmentFile. Enable and start it, then check systemctl status and logs.
+The backend listens on port 5000; the security group must limit who can reach it.
+
+4. FRONTEND (NGINX)
+-------------------
+Copy the contents of frontend/ into the Nginx document root, preserving the
+images/ directory. The frontend JavaScript uses the relative /api/apply path.
+
+Install the supplied nginx/default configuration as the site configuration.
+Replace BACKEND_PRIVATE_IP with the backend private IP or private DNS name.
+Then run:
+
+  sudo nginx -t
+  sudo systemctl reload nginx
+
+5. END-TO-END CHECKS
+--------------------
+From a permitted network path, check:
+  GET http(s)://<frontend-host>/api/health
+Expected JSON includes status=healthy.
+
+Open /apply.html, submit test-only data, and verify that a row is inserted
+into loanplus_db.loan_applications. Do not use real Aadhaar/PAN details for
+testing.
+
+6. ALB / AUTO SCALING GROUP
+--------------------------
+The supplied project archive did not contain the actual ALB/ASG configuration.
+Before documenting the deployed design, record:
+  - ALB type, scheme, listener ports, and public/private subnets
+  - Target group protocol, port, health-check path, and healthy thresholds
+  - Which tier the target group points to (frontend or backend)
+  - Launch template AMI, instance profile, security groups, and user data
+  - ASG min/desired/max capacity, subnets/AZs, and scaling policies
+
+Do not add guessed values. Export or capture the actual AWS configuration first.
